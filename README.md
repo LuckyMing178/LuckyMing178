@@ -129,10 +129,22 @@ powershell -ExecutionPolicy Bypass -File D:\Projects\opencode-web-chat\deploy\st
 - 这个网页能执行命令、读写你电脑上的文件，**公网地址约等于你电脑的操作权限**。不要把地址和密码发给不信任的人；怀疑泄露就删掉 `deploy\.public-pass.txt` 重启脚本换新密码。
 - 服务端自带防护：无口令/错口令返回 401，同一 IP 10 分钟内失败 40 次后返回 429；响应加了 `X-Frame-Options`、`nosniff` 等头；公网模式不暴露 Python 版本。
 - 临时隧道地址会出现在证书透明度日志里，所以脚本默认生成 28 位随机密码，别改成短密码。
-- 公网实例默认跑在 **28687**，和本机 28686 互不影响；但两者共用同一个 OpenCode 服务，**别同时对同一个会话发消息**。
+- 公网实例默认跑在 **28687**，它连接的是**独立的 OpenCode 实例**（28688，数据目录 `%LOCALAPPDATA%\opencode-web-chat\public-oc`），与本机 28686 的会话库完全隔离：互相看不到对方的会话，也没有共享的发送队列。
 - 电脑关机/睡眠，外网就访问不了；需要 7×24 得换云服务器方案。
 - 国内网络若隧道连不上或很慢，可换 Tailscale Funnel：装 Tailscale 后执行 `tailscale funnel 28687`，地址形如 `https://机器名.tailnet.ts.net`（同样保留口令层）。
 - 想要固定地址 + 邮箱验证码登录：把域名托管到 Cloudflare，用「命名隧道 + Cloudflare Access」，替换临时隧道即可，其余不变。
+
+### 固定地址（Cloudflare Worker）与独立会话库
+
+固定入口：`https://flat-frog-e78f.1563454109.workers.dev`。页面、字体、图标由 Cloudflare 边缘直接返回；只有 `/api/*` 会经 Worker 反代到本机隧道，再回到本机 28687。
+
+- 公网入口使用**独立的 OpenCode 实例**（端口 28688，数据目录 `%LOCALAPPDATA%\opencode-web-chat\public-oc`），和本机 28686 的会话库完全隔离：两边互相看不到对方的会话，也不会抢同一个发送队列。
+- 隧道重启后地址会变，需要重新部署 Worker（脚本会自动读取 `%TEMP%\opencode-web-chat\public-url.txt` 里的新地址）：
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\Projects\opencode-web-chat\deploy\publish-worker.ps1
+```
+- 改了 `web/` 页面或 `src/worker.ts` 也要重新跑一次上面的脚本。
+- `*.workers.dev` 在国内部分网络会被 DNS 污染，建议给 Worker 绑定自己的域名（Cloudflare Workers 自定义域）。
 
 ## 说明与注意
 

@@ -28,6 +28,16 @@ $srvErr = Join-Path $logDir "public-server.err.log"
 $cfLog = Join-Path $logDir "cloudflared.log"
 $urlFile = Join-Path $logDir "public-url.txt"
 
+# 独立 OpenCode 实例（公网入口使用自己的会话库，和本机 28686 完全隔离）
+$ocPort = 28688
+$ocDir = Join-Path $env:LOCALAPPDATA "opencode-web-chat\public-oc"
+$ocData = Join-Path $ocDir "data"
+$ocState = Join-Path $ocDir "state"
+$ocPidFile = Join-Path $ocDir "serve.pid"
+$ocPwFile = Join-Path $ocDir "serve-pass.txt"
+$ocLog = Join-Path $ocDir "serve.log"
+$ocErr = Join-Path $ocDir "serve.err.log"
+
 function New-RandomPassword {
   $chars = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
   $sb = New-Object System.Text.StringBuilder
@@ -93,6 +103,100 @@ if (-not $cf) {
 Write-Host "cloudflared：$cf"
 
 # ---------- 3. 网页服务 ----------
+# ---------- 2.5 独立 OpenCode 实例 ----------
+# 公网入口连自己的 OpenCode 服务（独立数据目录），看不到本机会话库，反之亦然。
+function Find-Opencode {
+  $cands = @(
+    (Join-Path $env:APPDATA "npm\node_modules\@opencode\cli\bin\opencode.exe"),
+    (Join-Path $env:LOCALAPPDATA "Programs\opencode\opencode.exe")
+  )
+  foreach ($p in $cands) { if ($p -and (Test-Path $p)) { return $p } }
+  $c = Get-Command opencode -ErrorAction SilentlyContinue
+  if ($c -and $c.Source -notlike '*.ps1') { return $c.Source }
+  return $null
+}
+
+function Sync-OcCredentials {
+  # 从本机主库复制登录凭据与模型目录（只读方式打开主库，不影响正在运行的实例）
+  $mainDb = Join-Path $env:USERPROFILE ".local\share\opencode\opencode.db"
+  $isoDb = Join-Path $ocData "opencode\opencode.db"
+  if (-not (Test-Path $mainDb) -or -not (Test-Path $isoDb)) { return }
+  $py = Get-Command python -ErrorAction SilentlyContinue
+  if (-not $py) {
+    Write-Host "未找到 python，跳过凭据同步（独立实例可能没有可用模型）。" -ForegroundColor Yellow
+    return
+  }
+  $code = @'
+import sqlite3, sys
+src, dst = sys.argv[1], sys.argv[2]
+s = sqlite3.connect("file:%s?mode=ro" % src, uri=True)
+d = sqlite3.connect(dst)
+for t in ("credential", "kv"):
+    try:
+        cols = [c[1] for c in s.execute("pragma table_info(%s)" % t)]
+        dcols = [c[1] for c in d.execute("pragma table_info(%s)" % t)]
+    except Exception:
+        continue
+    use = [c for c in cols if c in dcols]
+    if not use:
+        continue
+    rows = s.execute("select %s from %s" % (",".join(use), t)).fetchall()
+    q = "insert or replace into %s (%s) values (%s)" % (t, ",".join(use), ",".join("?" * len(use)))
+    d.executemany(q, rows)
+d.commit(); d.close(); s.close()
+'@
+  $tmp = Join-Path $ocDir "sync-credentials.py"
+  Set-Content -Path $tmp -Value $code -Encoding ASCII
+  & $py.Source $tmp $mainDb $isoDb | Out-Host
+}
+
+function Start-IsolatedOc {
+  if (Get-NetTCPConnection -LocalPort $ocPort -State Listen -ErrorAction SilentlyContinue) {
+    if (Test-Path $ocPwFile) { return (Get-Content $ocPwFile -Raw).Trim() }
+    return ""
+  }
+  $exe = Find-Opencode
+  if (-not $exe) { throw "未找到 opencode 可执行文件，无法启动独立实例。" }
+  New-Item -ItemType Directory -Force -Path $ocData, $ocState | Out-Null
+  $isoDb = Join-Path $ocData "opencode\opencode.db"
+  $env:XDG_DATA_HOME = $ocData
+  $env:XDG_STATE_HOME = $ocState
+  if (-not (Test-Path $isoDb)) {
+    # 首次运行：先启动一次生成数据库结构，再停掉做凭据同步
+    $boot = Start-Process -FilePath $exe -ArgumentList @("serve", "--hostname", "127.0.0.1", "--port", "$ocPort") `
+      -PassThru -WindowStyle Hidden -RedirectStandardOutput $ocLog -RedirectStandardError $ocErr
+    for ($i = 0; $i -lt 60; $i++) {
+      Start-Sleep -Milliseconds 500
+      if (Test-Path $isoDb) { Start-Sleep -Seconds 2; break }
+      if ($boot.HasExited) { break }
+    }
+    if (-not $boot.HasExited) { Stop-Process -Id $boot.Id -Force }
+    Start-Sleep -Seconds 1
+  }
+  Sync-OcCredentials
+  $ocProc = Start-Process -FilePath $exe -ArgumentList @("serve", "--hostname", "127.0.0.1", "--port", "$ocPort", "--print-logs") `
+    -PassThru -WindowStyle Hidden -RedirectStandardOutput $ocLog -RedirectStandardError $ocErr
+  Set-Content -Path $ocPidFile -Value $ocProc.Id -Encoding ASCII
+  $pw = ""
+  for ($i = 0; $i -lt 120; $i++) {
+    Start-Sleep -Milliseconds 500
+    if (Test-Path $ocLog) {
+      $m = Select-String -Path $ocLog -Pattern 'server password\s+(\S+)' | Select-Object -Last 1
+      if ($m) { $pw = $m.Matches[0].Groups[1].Value; break }
+    }
+    if ($ocProc.HasExited) { break }
+  }
+  if (-not $pw) { throw "独立 OpenCode 实例启动失败，日志：$ocLog / $ocErr" }
+  Set-Content -Path $ocPwFile -Value $pw -Encoding ASCII
+  return $pw
+}
+
+$ocPassword = Start-IsolatedOc
+$env:OWC_OC_URL = "http://127.0.0.1:$ocPort"
+$env:OWC_OC_PASSWORD = $ocPassword
+Write-Host "独立 OpenCode 实例：http://127.0.0.1:$ocPort（数据目录 $ocDir）"
+Write-Host ""
+
 $startedHere = $false
 if (Test-PortListening $Port) {
   if (-not (Test-Health $Port $Password)) {

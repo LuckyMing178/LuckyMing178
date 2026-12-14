@@ -772,11 +772,97 @@
     --accent: #38bdf8; --accent-soft: rgba(56,189,248,.15); --violet: #38bdf8; --violet-solid: #0284c7; --violet-hover: #0369a1;
     --code-bg: #020a16; --radius: 14px; color-scheme: dark;
   }
+  /* ============ 手机端适配（≤900px 抽屉式布局） ============ */
+  #nav-btn { display: none; }
+  #nav-backdrop { display: none; }
+
   @media (max-width: 900px) {
-    body { flex-direction: column; }
-    #sidebar { width: 100%; min-width: 0; max-height: 38vh; }
-    .msg-row.user .msg { max-width: 92%; }
-    #model-btn { max-width: 190px; }
+    html, body { height: 100dvh; }
+    body { flex-direction: row; overflow: hidden; }
+
+    /* 侧边栏变成可滑出的抽屉，不再常驻占屏 */
+    #sidebar {
+      position: fixed; left: 0; top: 0; bottom: 0; z-index: 80;
+      width: 86vw; max-width: 340px; min-width: 0; max-height: none;
+      transform: translateX(-102%); transition: transform .22s ease;
+      box-shadow: 0 0 40px rgba(0,0,0,.5); overflow-y: auto;
+    }
+    body.nav-open #sidebar { transform: translateX(0); }
+    #nav-backdrop {
+      display: block; position: fixed; inset: 0; z-index: 70;
+      background: rgba(0,0,0,.45); opacity: 0; pointer-events: none; transition: opacity .2s;
+    }
+    body.nav-open #nav-backdrop { opacity: 1; pointer-events: auto; }
+
+    #main { width: 100%; }
+    #nav-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 38px; height: 38px; flex: none; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--elev); color: var(--text);
+      font-size: 17px; cursor: pointer;
+    }
+
+    /* 头部控件改成一行横向滚动，不再无限换行把内容挤走 */
+    #chat-head { padding: 6px 10px; gap: 8px; }
+    #chat-title { font-size: 14px; }
+    .head-controls {
+      width: 100%; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+      gap: 6px; padding-bottom: 2px; scrollbar-width: none;
+    }
+    .head-controls::-webkit-scrollbar { display: none; }
+    .head-controls > * { flex: none; }
+    #model-btn { max-width: 210px; }
+    #model-panel {
+      position: fixed; left: 8px; right: 8px; top: 64px; width: auto; max-width: none;
+      max-height: 68dvh; overflow-y: auto; z-index: 90;
+    }
+    #session-tabs { padding: 5px 8px 0; min-height: 38px; }
+
+    /* 正文：加大字号、收紧边距，避免横向溢出 */
+    #messages { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+    #messages-inner { padding: 14px 12px 10px; gap: 14px; max-width: none; }
+    .msg { font-size: 15px; line-height: 1.72; }
+    .msg-row { gap: 8px; }
+    .msg-row.user .msg { max-width: 90%; }
+    .avatar { width: 26px; height: 26px; }
+    pre, .code-block { max-width: 100%; overflow-x: auto; }
+
+    /* 右侧消息定位栏在 390px 宽度下会压住正文，手机上直接隐藏 */
+    #side-nav { display: none; }
+
+    /* 输入区：贴底 + 安全区，16px 字号防止 iOS 聚焦自动放大 */
+    #composer { padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px)); }
+    #composer-inner { max-width: none; }
+    .composer-box { border-radius: 16px; padding: 8px 10px 6px; }
+    #input { font-size: 16px; max-height: 120px; }
+    /* 手机上没有 Shift 键，提示文案只会挤占按钮空间 */
+    .toolbar-hint { display: none; }
+    /* iOS 只有 ≥16px 才不会在聚焦时把整页放大 */
+    #sess-search, #model-search, #command-search, #new-chat-path, #project-path-input,
+    #rename-input, #multi-task-input, #new-chat-project, #agent-select, #variant-select { font-size: 16px; }
+
+    /* 触摸热区 */
+    .btn { min-height: 36px; }
+    .icon-btn { width: 36px; height: 36px; }
+    .sess-row { padding: 9px; }
+    .proj-head { padding: 10px 9px; }
+
+    /* 角落悬浮的「产出文件」面板：手机上改成贴边浮层，位置跟随输入框高度 */
+    #outputs-panel {
+      left: 8px; right: 8px; width: auto; z-index: 60;
+      bottom: calc(var(--composer-h, 120px) + 6px + env(safe-area-inset-bottom, 0px));
+      max-height: 56dvh; display: flex; flex-direction: column;
+    }
+    #outputs-panel #outputs-body { max-height: 44dvh; }
+    /* 抽屉展开时不要被浮层盖住 */
+    body.nav-open #outputs-panel { display: none; }
+
+    /* 对话框铺满全屏，内部滚动 */
+    .overlay { padding: 0; align-items: stretch; }
+    .overlay > * {
+      width: auto !important; max-width: none !important;
+      max-height: 100dvh !important; border-radius: 0 !important; margin: 0 !important;
+    }
   }
 </style>
 </head>
@@ -785,6 +871,7 @@
 <div id="drop-overlay">松开鼠标，添加图片</div>
 <div id="fx-layer" aria-hidden="true"><div class="neon-orbit"><span class="neon-dot"></span><span class="neon-dot warm"></span></div><div class="neon-frame"></div><div class="neon-scan"></div><div id="neon-spot"></div></div>
 <input type="file" id="file-input" accept="image/*" multiple hidden>
+<div id="nav-backdrop"></div>
 
 <aside id="sidebar">
   <div class="brand">
@@ -879,6 +966,7 @@
 <main id="main">
   <div id="session-tabs" role="tablist" aria-label="打开的会话"></div>
   <div id="chat-head">
+    <button id="nav-btn" type="button" aria-label="打开会话列表" title="会话列表">☰</button>
     <span id="status-dot"></span>
     <div class="head-titles">
       <div id="chat-title">请选择会话</div>
@@ -1563,7 +1651,13 @@ function toggleFavModel(providerID, id) {
 }
 
 /* ---------- 右下角产出文件窗口 ---------- */
-let outputsCollapsed = (() => { try { return localStorage.getItem("oc-outputs-collapsed") === "1"; } catch (e) { return false; } })();
+let outputsCollapsed = (() => {
+  try {
+    // 手机上默认收起，否则一进页面就挡住大半个对话区
+    if (window.matchMedia("(max-width: 900px)").matches) return sessionStorage.getItem("oc-outputs-open") !== "1";
+    return localStorage.getItem("oc-outputs-collapsed") === "1";
+  } catch (e) { return false; }
+})();
 function outputFileUrl(p) { return "/api/outputs/file?path=" + encodeURIComponent(p); }
 function renderOutputs(list) {
   const host = $("outputs-list");
@@ -1659,6 +1753,7 @@ function applyOutputsFold() {
 $("outputs-toggle").onclick = () => {
   outputsCollapsed = !outputsCollapsed;
   try { localStorage.setItem("oc-outputs-collapsed", outputsCollapsed ? "1" : "0"); } catch (e) {}
+  try { sessionStorage.setItem("oc-outputs-open", outputsCollapsed ? "0" : "1"); } catch (e) {}
   applyOutputsFold();
 };
 $("outputs-refresh").onclick = () => loadOutputs();
@@ -3179,6 +3274,7 @@ async function pollMessages(force) {
 }
 async function selectSession(id) {
   state.currentId = id;
+  setNav(false);
   if (!state.openTabs.includes(id)) state.openTabs.push(id);
   saveTabs(); renderTabs();
   try { sessionStorage.setItem("oc-web-session", id); } catch (e) {}
@@ -3255,6 +3351,24 @@ function showProjects() {
 function closeDialogs() { document.querySelectorAll(".overlay.show").forEach((el) => el.classList.remove("show")); }
 document.querySelectorAll("[data-close]").forEach((b) => b.onclick = () => $(b.dataset.close).classList.remove("show"));
 document.querySelectorAll(".overlay").forEach((el) => el.addEventListener("click", (e) => { if (e.target === el) el.classList.remove("show"); }));
+
+// 手机端：侧栏改成抽屉，点遮罩 / 选会话 / 按 Esc 都关闭
+function setNav(open) { document.body.classList.toggle("nav-open", !!open); }
+$("nav-btn").onclick = () => setNav(!document.body.classList.contains("nav-open"));
+$("nav-backdrop").onclick = () => setNav(false);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") setNav(false); });
+
+// 把输入区真实高度写进 CSS 变量，让「产出文件」浮层始终贴在输入框上方
+(function syncComposerHeight() {
+  const el = $("composer");
+  const apply = () => document.documentElement.style.setProperty("--composer-h", el.offsetHeight + "px");
+  apply();
+  if (window.ResizeObserver) new ResizeObserver(apply).observe(el);
+  window.addEventListener("resize", apply);
+  window.addEventListener("orientationchange", () => setTimeout(apply, 250));
+  // 切回桌面宽度时收起抽屉
+  window.matchMedia("(max-width: 900px)").addEventListener("change", (e) => { if (!e.matches) setNav(false); });
+})();
 $("new-chat-btn").onclick = () => showNewChat();
 $("projects-btn").onclick = showProjects;
 $("new-chat-create").onclick = () => { const path = $("new-chat-path").value.trim(); if (!path) { toast("请填写项目文件夹路径"); return; } $("new-chat-dialog").classList.remove("show"); createSession(path); };

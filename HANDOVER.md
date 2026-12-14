@@ -528,3 +528,10 @@ python -m PyInstaller --onefile --windowed --name OpenCodeWebChat --icon "web/ap
 - 前端：`state.publicMode/publicTail`；`pollMessages(force)` 按最后一条消息 id 自动带 `since`，公网再带 `tail=150`，增量结果按 id 原位替换/追加（不再整包替换）；请求返回时校验 `sid === state.currentId`，丢弃切会话竞态；`selectSession` 清空 `state.messages`，避免拿上一个会话的 id 去请求。
 - 实测（同一公网隧道，浏览器式 gzip）：页面 `GET /` 1.53s/61KB（注入 `oc-public-font` 已生效）；`?tail=150` 1.75s/64KB（150 条，older=281，total=431）；`?since=<last>` 1.17s/2.8KB（incremental=true，3 条）。CDP 真实 Edge（`Network.setExtraHTTPHeaders` 带 Authorization）访问公网地址：`connDown=false`、渲染 92 个消息节点、标题正常，确认口令 + 增量合并没有破坏界面。
 - 取舍：公网版只显示最近 150 条历史（本机版仍全量）；`since` 命中不了时自动全量，代价是多一次 64KB 首屏级请求。
+
+### 13.23 手机端适配 + 公网入口完全隔离 + Cloudflare Worker 固定地址
+
+- 手机端（web/index.html）：≤900px 改为抽屉式布局（侧栏滑出 + 遮罩，汉堡按钮在头部，选会话/按 Esc/点遮罩自动收起）；头部控件单行横滚；输入区贴底并预留安全区、输入框 16px 防 iOS 聚焦缩放；所有输入类控件统一 16px；触摸热区加大；「产出文件」浮层贴边并跟随输入框高度（ResizeObserver 写入 --composer-h），手机上默认收起；右侧消息定位栏在手机上隐藏；代码块内部横滚不撑破页面；对话框全屏。CDP 390×844 实测 scrollWidth=390 无横向溢出。
+- 完全隔离：公网入口不再连本机后台服务，而是独立 OpenCode 实例（端口 28688，数据目录 %LOCALAPPDATA%\opencode-web-chat\public-oc，XDG_DATA_HOME/XDG_STATE_HOME 指向此处），首次启动自动生成库并同步本机主库的 credential/kv（登录凭据 + 模型目录，只读方式打开主库）。server.py 新增 OWC_OC_URL / OWC_OC_PASSWORD 覆盖，discover_opencode 命中时不再探测本机服务。实测：公网 /api/state 0 个会话，本机 31 个；公网 /api/models 17 个（首查可能为 0，属冷启动预热，再查即正常）。
+- Cloudflare Worker：flat-frog-e78f 固定地址，静态页由边缘返回，/api/* 反代隧道；deploy\publish-worker.ps1 读 %TEMP%\opencode-web-chat\public-url.txt 后 cf deploy。本次重新部署到新隧道 maine-tuner-networking-findings.trycloudflare.com，/__ocw 配置正确、无口令 401、带口令 /api/health 200、worker 返回的 index.html 与本地 web/index.html SHA256 一致。
+- 踩坑：后台 shell 命令带 timeout 被停止时会连子进程一起杀掉（Start-Process 起的服务也没了）；正确做法是从一个立即结束的前台命令 Start-Process 分离启动 start-public.ps1，或给足超时。

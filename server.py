@@ -192,8 +192,18 @@ def discover_opencode():
 
     服务没在跑时尝试自动拉起（`service start`）再重新探测——新电脑首次
     运行、或只拷了便携包过来时也能直接用，不用用户手动先开 OpenCode。
+
+    公网实例可以用 OWC_OC_URL / OWC_OC_PASSWORD 指定一个独立的 OpenCode
+    服务（独立数据目录），从而和本机 28686 的会话库完全隔离。
     """
     global _oc_url, _oc_password
+    env_url = os.environ.get("OWC_OC_URL", "").strip()
+    env_pw = os.environ.get("OWC_OC_PASSWORD", "")
+    if env_url and env_pw:
+        with _oc_lock:
+            _oc_url = env_url.rstrip("/")
+            _oc_password = env_pw
+        return _oc_url, env_pw
     url = _service_url()
     if not url:
         log("OpenCode 服务未运行，尝试自动启动后台服务…")
