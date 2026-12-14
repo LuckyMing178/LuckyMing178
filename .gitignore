@@ -1,0 +1,16 @@
+# 打包/构建产物
+build/
+dist/
+__pycache__/
+*.pyc
+*.pyo
+
+# PyInstaller 生成的可执行文件（体积大，按需自行打包）
+OpenCodeWebChat.exe
+
+# 敏感信息：公网访问口令
+deploy/.public-pass.txt
+
+# 本地环境与日志
+.env
+*.log
