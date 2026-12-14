@@ -14,3 +14,10 @@ deploy/.public-pass.txt
 # 本地环境与日志
 .env
 *.log
+
+# Cloudflare Worker 构建产物与依赖
+node_modules/
+dist/
+.cloudflare/
+.wrangler/
+.dev.vars*
